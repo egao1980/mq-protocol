@@ -1,0 +1,26 @@
+(in-package #:mq-protocol/tests)
+
+(deftest mq-catalogue-from-in-memory
+  (let* ((backend (mq-protocol:make-in-memory-mq-backend))
+         (cat (mq-protocol:make-mq-catalogue backend)))
+    (ok (capability-protocol:catalogue-defines-p cat :publish))
+    (ok (capability-protocol:catalogue-defines-p cat :subscribe))
+    (ok (capability-protocol:catalogue-defines-p cat :ack))
+    (ok (capability-protocol:catalogue-defines-p cat :transaction))
+    (ok (capability-protocol:capability-supported-p cat :publish))
+    (ok (capability-protocol:capability-supported-p cat :subscribe))
+    (ok (capability-protocol:capability-supported-p cat :poll))
+    (ok (capability-protocol:capability-supported-p cat :ack))
+    (ok (capability-protocol:capability-supported-p cat :nack))
+    (ok (capability-protocol:capability-supported-p cat :at-least-once))
+    (ng (capability-protocol:capability-supported-p cat :transaction))
+    (ng (capability-protocol:capability-supported-p cat :exactly-once))
+    (ok (capability-protocol:catalogue-defines-p :mq :publish))))
+
+(deftest register-mq-on-blackboard
+  (let* ((backend (mq-protocol:make-in-memory-mq-backend))
+         (bb (blackboard-protocol:make-blackboard)))
+    (mq-protocol:register-mq-backend bb backend)
+    (ok (capability-protocol:capability-supported-p bb :publish))
+    (ok (capability-protocol:capability-supported-p bb :at-least-once))
+    (ng (capability-protocol:capability-supported-p bb :transaction))))
