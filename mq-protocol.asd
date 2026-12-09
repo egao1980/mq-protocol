@@ -1,7 +1,7 @@
 (defsystem "mq-protocol"
   :version "0.1.0"
   :description "CLOS message-queue protocol for cl-stack (publish / subscribe / poll / ack)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ()
   :properties (:cl-repo
@@ -17,7 +17,7 @@
 (defsystem "mq-protocol/capability"
   :version "0.1.0"
   :description "capability-protocol :mq catalogue adapter over mq-protocol"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("mq-protocol" "capability-protocol")
   :serial t
