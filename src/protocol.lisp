@@ -6,14 +6,17 @@
 (deftype octet-vector ()
   '(vector (unsigned-byte 8)))
 
-(defun coerce-octets (payload)
-  "Coerce PAYLOAD to a vector of (unsigned-byte 8)."
+(defun coerce-octets (payload &key (encoding :utf-8))
+  "Coerce PAYLOAD to a vector of (unsigned-byte 8).
+Strings are encoded with ENCODING (an encoding-protocol :text charset,
+UTF-8 by default). Octet vectors pass through."
   (etypecase payload
     (null (make-array 0 :element-type '(unsigned-byte 8)))
     ((vector (unsigned-byte 8))
      (coerce payload '(simple-array (unsigned-byte 8) (*))))
     (string
-     (map '(simple-array (unsigned-byte 8) (*)) #'char-code payload))
+     (coerce (stack-encoding:encode payload :encoding encoding)
+             '(simple-array (unsigned-byte 8) (*))))
     (sequence
      (map '(simple-array (unsigned-byte 8) (*))
           (lambda (b)
@@ -46,10 +49,11 @@ DELIVERY-TAG / REDELIVERED-P / EXCHANGE / TOPIC."))
   (typep object 'mq-message))
 
 (defun make-mq-message (&key key payload headers delivery-tag redelivered-p
-                          exchange topic)
+                          exchange topic (encoding :utf-8))
+  "Make an MQ-MESSAGE. A string PAYLOAD is encoded with ENCODING (UTF-8)."
   (make-instance 'mq-message
                  :key key
-                 :payload (coerce-octets payload)
+                 :payload (coerce-octets payload :encoding encoding)
                  :headers headers
                  :delivery-tag delivery-tag
                  :redelivered-p redelivered-p

@@ -1,9 +1,10 @@
 (defsystem "mq-protocol"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "CLOS message-queue protocol for cl-stack (publish / subscribe / poll / ack)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ()
+  :depends-on ((:version "bordeaux-threads" "0.9.4")
+               (:version "encoding-protocol" "0.9.0"))
   :properties (:cl-repo
                (:ci (:with ("mq-protocol/capability"))))
   :serial t
@@ -28,6 +29,7 @@
 (defsystem "mq-protocol/tests"
   :depends-on ("mq-protocol"
                "mq-protocol/capability"
+               "bordeaux-threads"
                "rove")
   :pathname "tests"
   :serial t
