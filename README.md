@@ -35,7 +35,7 @@ Delivery semantics (at-least-once, …) are declared per backend via an `mq-capa
 | tx | `with-mq-transaction` — default methods signal `mq-error` (`use-value` / `retry`) |
 | caps | `mq-backend-capabilities` → `mq-capabilities` |
 
-In-memory backend: topics → FIFO queues, **at-least-once**. Missing backend → `mq-error` (`use-value`). Unknown nack → `mq-nack-error`.
+In-memory backend: topics → FIFO queues, **at-least-once**, thread-safe (one bt2 lock; `poll-messages :timeout` waits on a condition variable). String payloads are UTF-8 via `encoding-protocol` (`make-mq-message :encoding` for another charset). Missing backend → `mq-error` (`use-value`). Unknown nack → `mq-nack-error`.
 
 ## License
 

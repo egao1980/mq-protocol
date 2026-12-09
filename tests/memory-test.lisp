@@ -63,3 +63,103 @@
 (deftest in-memory-unknown-nack
   (let ((b (mq-protocol:make-in-memory-mq-backend)))
     (ok (signals (mq-protocol:nack b 99) 'mq-protocol:mq-nack-error))))
+
+(deftest in-memory-delivery-tags-unique-across-topics
+  (let ((b (mq-protocol:make-in-memory-mq-backend)))
+    (mq-protocol:publish b "a" (mq-protocol:make-mq-message :payload #(1)))
+    (mq-protocol:publish b "b" (mq-protocol:make-mq-message :payload #(2)))
+    (let ((ma (first (mq-protocol:poll-messages b "a")))
+          (mb (first (mq-protocol:poll-messages b "b"))))
+      (ok (/= (mq-protocol:mq-message-delivery-tag ma)
+              (mq-protocol:mq-message-delivery-tag mb)))
+      (ok (equalp #(2) (mq-protocol:mq-message-payload (mq-protocol:ack b mb))))
+      (ok (equalp #(1) (mq-protocol:mq-message-payload (mq-protocol:ack b ma)))))))
+
+(deftest in-memory-poll-timeout-waits
+  (let* ((b (mq-protocol:make-in-memory-mq-backend))
+         (start (get-internal-real-time))
+         (producer (bt2:make-thread
+                    (lambda ()
+                      (sleep 0.1)
+                      (mq-protocol:publish b "w" "late"))
+                    :name "mq late producer"))
+         (got (mq-protocol:poll-messages b "w" :timeout 5))
+         (elapsed (/ (- (get-internal-real-time) start)
+                     internal-time-units-per-second)))
+    (bt2:join-thread producer)
+    (ok (= 1 (length got)))
+    (ok (< elapsed 4))
+    (testing "empty queue returns after the timeout"
+      (ok (null (mq-protocol:poll-messages b "w" :timeout 0.05))))))
+
+(deftest in-memory-concurrent-publish-consume
+  (let* ((b (mq-protocol:make-in-memory-mq-backend))
+         (producers 8)
+         (per-producer 500)
+         (total (* producers per-producer))
+         (seen (make-hash-table :test 'equal))
+         (lock (bt2:make-lock :name "test seen"))
+         (errors '())
+         (received 0)
+         (deadline (+ (get-internal-real-time)
+                      (* 30 internal-time-units-per-second))))
+    (flet ((guard (fn)
+             (lambda ()
+               (handler-case (funcall fn)
+                 (error (e)
+                   (bt2:with-lock-held (lock) (push e errors)))))))
+      (let ((threads
+              (append
+               (loop for i below producers
+                     collect (let ((i i))
+                               (bt2:make-thread
+                                (guard
+                                 (lambda ()
+                                   (dotimes (j per-producer)
+                                     (mq-protocol:publish
+                                      b "load"
+                                      (mq-protocol:make-mq-message
+                                       :key (format nil "~d/~d" i j)
+                                       :payload (format nil "~d/~d" i j))))))
+                                :name "mq producer")))
+               (loop repeat 4
+                     collect (bt2:make-thread
+                              (guard
+                               (lambda ()
+                                 (loop
+                                   (when (or (bt2:with-lock-held (lock)
+                                               (>= received total))
+                                             (> (get-internal-real-time) deadline))
+                                     (return))
+                                   (dolist (m (mq-protocol:poll-messages
+                                               b "load" :n 16 :timeout 0.05))
+                                     (mq-protocol:ack b m)
+                                     (bt2:with-lock-held (lock)
+                                       (incf received)
+                                       (incf (gethash (mq-protocol:mq-message-key m)
+                                                      seen 0)))))))
+                              :name "mq consumer")))))
+        (mapc #'bt2:join-thread threads)))
+    (ok (null errors))
+    (ok (= total received))
+    (ok (= total (hash-table-count seen)))
+    (ok (loop for v being the hash-values of seen always (= v 1)))
+    (ok (null (mq-protocol:poll-messages b "load")))))
+
+(deftest coerce-octets-utf-8
+  (let ((m (mq-protocol:make-mq-message :payload "héllo ✓")))
+    (ok (equalp #(104 195 169 108 108 111 32 226 156 147)
+                (mq-protocol:mq-message-payload m)))
+    (ok (equal "héllo ✓"
+               (stack-encoding:decode (mq-protocol:mq-message-payload m)))))
+  (testing "octets pass through unchanged"
+    (let ((v (make-array 3 :element-type '(unsigned-byte 8)
+                           :initial-contents '(0 200 255))))
+      (ok (eq v (mq-protocol::coerce-octets v)))
+      (ok (equalp v (mq-protocol:mq-message-payload
+                     (mq-protocol:make-mq-message :payload v))))))
+  (testing ":encoding picks another charset"
+    (ok (equalp #(233)
+                (mq-protocol:mq-message-payload
+                 (mq-protocol:make-mq-message :payload "é"
+                                              :encoding :iso-8859-1))))))
