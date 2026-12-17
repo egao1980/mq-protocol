@@ -1,5 +1,5 @@
 (defsystem "mq-protocol"
-  :version "0.2.0"
+  :version "0.2.1"
   :description "CLOS message-queue protocol for cl-stack (publish / subscribe / poll / ack)"
   :author "Nikolai Matiushev"
   :license "MIT"
