@@ -23,6 +23,35 @@
     (ok (equalp #(9) (mq-protocol:mq-message-payload (first got))))
     (ok (mq-protocol:ack b (first got)))))
 
+(deftest in-memory-subscribed-topic-does-not-also-enqueue
+  (testing "messages handed to subscribers are not polled again (#7)"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (handled 0))
+      (mq-protocol:subscribe b "t"
+                             (lambda (m)
+                               (incf handled)
+                               (mq-protocol:ack b m)))
+      (dotimes (i 1000)
+        (mq-protocol:publish b "t" (mq-protocol:make-mq-message :payload #(1))))
+      (ok (= 1000 handled))
+      (ok (null (mq-protocol:poll-messages b "t" :n 2000)))))
+  (testing "a topic with no subscriber still queues for poll"
+    (let ((b (mq-protocol:make-in-memory-mq-backend)))
+      (mq-protocol:publish b "q" (mq-protocol:make-mq-message :payload #(2)))
+      (ok (= 1 (length (mq-protocol:poll-messages b "q" :n 5))))))
+  (testing "a subscriber's nack :requeue t goes to the pending queue"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (calls 0))
+      (mq-protocol:subscribe b "r"
+                             (lambda (m)
+                               (incf calls)
+                               (mq-protocol:nack b m :requeue t)))
+      (mq-protocol:publish b "r" (mq-protocol:make-mq-message :payload #(3)))
+      (ok (= 1 calls))
+      (let ((again (mq-protocol:poll-messages b "r" :n 5)))
+        (ok (= 1 (length again)))
+        (ok (mq-protocol:mq-message-redelivered-p (first again)))))))
+
 (deftest in-memory-nack-requeue
   (let ((b (mq-protocol:make-in-memory-mq-backend)))
     (mq-protocol:publish b "q" (mq-protocol:make-mq-message :payload #(1)))

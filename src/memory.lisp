@@ -3,6 +3,10 @@
 ;;; Topics map to FIFO queues. Delivery is at-least-once: poll/subscribe
 ;;; move a copy into inflight; ACK drops it; NACK :requeue T requeues
 ;;; with REDELIVERED-P T.
+;;;
+;;; Queue semantics: a topic with subscribers hands each subscriber a copy
+;;; and keeps nothing for POLL-MESSAGES; a topic with none queues the
+;;; message for poll. A NACK :REQUEUE T always goes to the pending queue.
 
 (defstruct topic-state
   (pending nil)
@@ -91,9 +95,15 @@ Caller holds the lock; the handlers run after it is released."
             (deliveries
               (%with-backend-lock (backend)
                 (let ((state (%topic backend topic)))
-                  (%enqueue state msg)
-                  (bt2:condition-broadcast (in-memory-mq-available backend))
-                  (%deliveries backend state msg)))))
+                  ;; Queue semantics: subscribers get a copy each and the
+                  ;; message is not also kept for poll (#7).
+                  (cond ((topic-state-subscribers state)
+                         (%deliveries backend state msg))
+                        (t
+                         (%enqueue state msg)
+                         (bt2:condition-broadcast
+                          (in-memory-mq-available backend))
+                         '()))))))
        (loop for (handler . copy) in deliveries
              do (funcall handler copy))
        msg))))
