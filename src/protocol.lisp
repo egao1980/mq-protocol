@@ -179,6 +179,14 @@ mirrors these as capability-supported-p features."))
 (defgeneric subscribe (backend destination handler &key)
   (:documentation "Push-subscribe HANDLER (fn of one MQ-MESSAGE) on DESTINATION."))
 
+(defgeneric unsubscribe (backend subscription &key)
+  (:documentation "Cancel SUBSCRIPTION, the MQ-SUBSCRIPTION that SUBSCRIBE on BACKEND returned.
+Its handler gets no message published after this returns; a delivery that
+another thread is already handing over may still reach it. Messages delivered
+before stay to be acked or nacked. → true, or NIL when SUBSCRIPTION is not
+active on BACKEND (cancelled before, or another backend's). A backend
+without it signals MQ-ERROR with restarts USE-VALUE and RETRY."))
+
 (defgeneric poll-messages (backend destination &key n timeout)
   (:documentation "Pull up to N messages from DESTINATION. TIMEOUT is seconds or NIL."))
 
@@ -202,6 +210,16 @@ mirrors these as capability-supported-p features."))
 
 (defmethod subscribe ((backend null) destination handler &key)
   (subscribe (%ensure-backend backend) destination handler))
+
+(defmethod unsubscribe ((backend null) subscription &key)
+  (unsubscribe (%ensure-backend backend) subscription))
+
+(defmethod unsubscribe ((backend mq-backend) subscription &key)
+  (declare (ignore subscription))
+  (%with-mq-restarts
+   backend
+   (lambda ()
+     (error 'mq-error :backend backend :message "unsubscribe unsupported"))))
 
 (defmethod poll-messages ((backend null) destination &key (n 1) timeout)
   (poll-messages (%ensure-backend backend) destination :n n :timeout timeout))

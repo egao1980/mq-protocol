@@ -52,6 +52,48 @@
         (ok (= 1 (length again)))
         (ok (mq-protocol:mq-message-redelivered-p (first again)))))))
 
+(deftest in-memory-unsubscribe
+  (testing "the handler is no longer called, the topic queues for poll again"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (got '())
+           (sub (mq-protocol:subscribe b "t" (lambda (m) (push m got)))))
+      (mq-protocol:publish b "t" (mq-protocol:make-mq-message :payload #(1)))
+      (ok (eq t (mq-protocol:unsubscribe b sub)))
+      (mq-protocol:publish b "t" (mq-protocol:make-mq-message :payload #(2)))
+      (ok (= 1 (length got)))
+      (ok (equalp '(#(2)) (mapcar #'mq-protocol:mq-message-payload
+                                  (mq-protocol:poll-messages b "t" :n 5))))
+      (ok (mq-protocol:ack b (first got)) "an earlier delivery can still be acked")))
+  (testing "only that subscription ends"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (calls '())
+           (first (mq-protocol:subscribe b "t" (lambda (m) (declare (ignore m)) (push :first calls)))))
+      (mq-protocol:subscribe b "t" (lambda (m) (declare (ignore m)) (push :second calls)))
+      (mq-protocol:unsubscribe b first)
+      (mq-protocol:publish b "t" "x")
+      (ok (equal '(:second) calls))))
+  (testing "NIL when the subscription is not active on the backend"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (sub (mq-protocol:subscribe b "t" #'identity)))
+      (ok (null (mq-protocol:unsubscribe (mq-protocol:make-in-memory-mq-backend) sub)))
+      (mq-protocol:unsubscribe b sub)
+      (ok (null (mq-protocol:unsubscribe b sub)))))
+  (testing "a handler may end its own subscription"
+    (let* ((b (mq-protocol:make-in-memory-mq-backend))
+           (calls 0)
+           (sub nil))
+      (setf sub (mq-protocol:subscribe b "t" (lambda (m)
+                                               (incf calls)
+                                               (mq-protocol:ack b m)
+                                               (mq-protocol:unsubscribe b sub))))
+      (dotimes (i 3)
+        (mq-protocol:publish b "t" "x"))
+      (ok (= 1 calls))
+      (ok (= 2 (length (mq-protocol:poll-messages b "t" :n 5))))))
+  (testing "not a subscription"
+    (ok (signals (mq-protocol:unsubscribe (mq-protocol:make-in-memory-mq-backend) "t")
+                 'type-error))))
+
 (deftest in-memory-nack-requeue
   (let ((b (mq-protocol:make-in-memory-mq-backend)))
     (mq-protocol:publish b "q" (mq-protocol:make-mq-message :payload #(1)))

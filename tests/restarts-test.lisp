@@ -30,6 +30,22 @@
       (setf got (mq-protocol:begin-mq-transaction b)))
     (ok (eq :ok got))))
 
+(defclass publish-only-backend (mq-protocol:mq-backend) ())
+
+(deftest unsubscribe-default-unsupported
+  (let ((b (make-instance 'publish-only-backend))
+        (sub (mq-protocol:subscribe (mq-protocol:make-in-memory-mq-backend) "t" #'identity)))
+    (ok (signals (mq-protocol:unsubscribe b sub) 'mq-protocol:mq-error))
+    (ok (eq :skipped (handler-bind ((mq-protocol:mq-error (lambda (c) (use-value :skipped c))))
+                       (mq-protocol:unsubscribe b sub))))))
+
+(deftest unsubscribe-missing-backend-use-value
+  (let* ((b (mq-protocol:make-in-memory-mq-backend))
+         (sub (mq-protocol:subscribe b "t" #'identity))
+         (mq-protocol:*mq-backend* nil))
+    (ok (eq t (handler-bind ((mq-protocol:mq-error (lambda (c) (use-value b c))))
+                (mq-protocol:unsubscribe nil sub))))))
+
 (deftest publish-retry
   (let* ((b (mq-protocol:make-in-memory-mq-backend))
          (tries 0)

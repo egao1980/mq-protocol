@@ -37,6 +37,7 @@
 
            #:publish
            #:subscribe
+           #:unsubscribe
            #:poll-messages
            #:ack
            #:nack

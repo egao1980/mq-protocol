@@ -125,6 +125,16 @@ Caller holds the lock; the handlers run after it is released."
                  (append (topic-state-subscribers state) (list sub)))
            sub))))))
 
+(defmethod unsubscribe ((backend in-memory-mq-backend) subscription &key)
+  (check-type subscription mq-subscription)
+  (%with-backend-lock (backend)
+    (let ((state (gethash (mq-subscription-destination subscription)
+                          (in-memory-mq-topics backend))))
+      (when (and state (member subscription (topic-state-subscribers state) :test #'eq))
+        (setf (topic-state-subscribers state)
+              (remove subscription (topic-state-subscribers state) :test #'eq))
+        t))))
+
 (defun %wait-pending (backend state timeout)
   "Wait up to TIMEOUT seconds for STATE to have a pending message.
 Caller holds the backend lock; CONDITION-WAIT releases it while waiting."

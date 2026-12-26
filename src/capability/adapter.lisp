@@ -7,7 +7,7 @@
     "Publish a message to a destination.")
 
 (capability-protocol:defcapability :subscribe
-    "Push-subscribe a handler on a destination.")
+    "Push-subscribe a handler on a destination, and unsubscribe it.")
 
 (capability-protocol:defcapability :poll
     "Pull messages from a destination.")
